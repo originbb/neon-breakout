@@ -3,14 +3,18 @@
 단일 HTML 파일로 만든 네온 스타일 벽돌깨기(Breakout) 브라우저 게임.
 빌드 도구나 패키지 매니저 없이 브라우저에서 바로 실행됩니다.
 
+## ▶ 바로 플레이
+
+**https://originbb.github.io/neon-breakout/**
+
 ![thumbnail](thumbnail.png)
 
-## 실행 방법
+## 로컬 실행
 
-`neon-breakout.html` 파일을 브라우저에서 직접 열기만 하면 됩니다. 서버 불필요.
+`index.html` 파일을 브라우저에서 직접 열기만 하면 됩니다. 서버 불필요.
 
 ```bash
-open neon-breakout.html
+open index.html
 ```
 
 ## 특징
