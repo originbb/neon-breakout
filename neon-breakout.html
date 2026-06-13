@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>NEON BREAKOUT</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0f;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    font-family: 'Courier New', monospace;
+    color: #fff;
+    overflow: hidden;
+  }
+  h1 {
+    font-size: 2rem;
+    letter-spacing: 0.4em;
+    color: #0ff;
+    text-shadow: 0 0 10px #0ff, 0 0 30px #0ff;
+    margin-bottom: 12px;
+  }
+  #hud {
+    display: flex;
+    gap: 40px;
+    margin-bottom: 10px;
+    font-size: 1rem;
+    letter-spacing: 0.15em;
+  }
+  #hud span { color: #f0f; text-shadow: 0 0 8px #f0f; }
+  canvas {
+    border: 1px solid #0ff;
+    box-shadow: 0 0 20px #0ff4, 0 0 60px #0ff2;
+    display: block;
+  }
+  #msg {
+    margin-top: 14px;
+    font-size: 1.1rem;
+    letter-spacing: 0.2em;
+    color: #ff0;
+    text-shadow: 0 0 10px #ff0;
+    height: 1.4em;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<h1>NEON BREAKOUT</h1>
+<div id="hud">
+  <div>SCORE: <span id="score">0</span></div>
+  <div>LEVEL: <span id="level">1</span></div>
+  <div>LIVES: <span id="lives">3</span></div>
+</div>
+<canvas id="c" width="480" height="520"></canvas>
+<div id="msg">SPACE 또는 클릭으로 시작</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const PADDLE_W = 55, PADDLE_H = 18, PADDLE_Y = H - 35;
+const BALL_R = 7;
+const BRICK_COLS = 10, BRICK_ROWS = 5;
+const BRICK_W = 42, BRICK_H = 18, BRICK_PAD = 4;
+const BRICK_OFFSET_X = 9, BRICK_OFFSET_Y = 50;
+
+const COLORS = [
+  ['#ff0066','#ff6699'],
+  ['#ff6600','#ffaa44'],
+  ['#ffff00','#ffff88'],
+  ['#00ff66','#88ffbb'],
+  ['#00cfff','#88eeff'],
+];
+
+let state = 'idle'; // idle, playing, dead, win, over
+let score = 0, lives = 3, level = 1;
+let paddle, ball, bricks, particles;
+
+function resetBall() {
+  paddle = { x: W/2 - PADDLE_W/2, y: PADDLE_Y, w: PADDLE_W, speed: 0 };
+  const speed = 3.5 + (level - 1) * 0.5;
+  ball = { x: W/2, y: PADDLE_Y - BALL_R - 2, vx: speed * (Math.random() > 0.5 ? 1 : -1), vy: -speed, launched: false };
+  particles = [];
+  state = 'idle';
+}
+
+function initLevel() {
+  bricks = [];
+  for (let r = 0; r < BRICK_ROWS; r++) {
+    for (let c = 0; c < BRICK_COLS; c++) {
+      bricks.push({
+        x: BRICK_OFFSET_X + c * (BRICK_W + BRICK_PAD),
+        y: BRICK_OFFSET_Y + r * (BRICK_H + BRICK_PAD),
+        w: BRICK_W, h: BRICK_H,
+        hp: r < 2 ? 2 : 1,
+        row: r, alive: true,
+      });
+    }
+  }
+  resetBall();
+}
+
+// Mouse / touch control
+let mouseX = W / 2;
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = e.clientX - rect.left;
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  mouseX = e.touches[0].clientX - rect.left;
+}, { passive: false });
+
+function launch() {
+  if (state === 'idle') { ball.launched = true; state = 'playing'; }
+  else if (state === 'over' || state === 'win') { score = 0; lives = 3; level = 1; initLevel(); updateHUD(); }
+  else if (state === 'dead') { resetBall(); updateHUD(); }
+}
+document.addEventListener('keydown', e => { if (e.code === 'Space') launch(); });
+canvas.addEventListener('click', launch);
+
+function updateHUD() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('level').textContent = level;
+  document.getElementById('lives').textContent = '♥'.repeat(lives);
+}
+function setMsg(t) { document.getElementById('msg').textContent = t; }
+
+function spawnParticles(x, y, color) {
+  for (let i = 0; i < 8; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = 1 + Math.random() * 3;
+    particles.push({ x, y, vx: Math.cos(angle)*spd, vy: Math.sin(angle)*spd, life: 1, color });
+  }
+}
+
+function update() {
+  // Paddle follows mouse
+  paddle.x = Math.max(0, Math.min(W - paddle.w, mouseX - paddle.w / 2));
+
+  if (!ball.launched) {
+    ball.x = paddle.x + paddle.w / 2;
+    return;
+  }
+
+  // Ball move
+  ball.x += ball.vx;
+  ball.y += ball.vy;
+
+  // Wall bounce
+  if (ball.x - BALL_R < 0)        { ball.x = BALL_R;      ball.vx *= -1; }
+  if (ball.x + BALL_R > W)        { ball.x = W - BALL_R;  ball.vx *= -1; }
+  if (ball.y - BALL_R < 0)        { ball.y = BALL_R;      ball.vy *= -1; }
+
+
+  // Paddle collision — 하강 중이고 패들 윗면을 지나며 x 범위에 들어오면 튕김
+  if (ball.vy > 0 &&
+      ball.y + BALL_R >= paddle.y &&
+      ball.y - BALL_R <= paddle.y + PADDLE_H &&
+      ball.x + BALL_R >= paddle.x && ball.x - BALL_R <= paddle.x + paddle.w) {
+    ball.y = paddle.y - BALL_R;
+    const rel = (ball.x - (paddle.x + paddle.w/2)) / (paddle.w/2);
+    const angle = rel * (Math.PI / 3); // 최대 ±60도
+    const target = 3.5 + (level-1)*0.5;
+    ball.vx = Math.sin(angle) * target;
+    ball.vy = -Math.cos(angle) * target; // 항상 위 방향
+  }
+
+  // Brick collision
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    if (ball.x + BALL_R > b.x && ball.x - BALL_R < b.x + b.w &&
+        ball.y + BALL_R > b.y && ball.y - BALL_R < b.y + b.h) {
+      b.hp--;
+      if (b.hp <= 0) {
+        b.alive = false;
+        score += 10 * level;
+        updateHUD();
+        spawnParticles(b.x + b.w/2, b.y + b.h/2, COLORS[b.row][0]);
+      }
+      // Determine bounce direction
+      const overlapL = (ball.x + BALL_R) - b.x;
+      const overlapR = (b.x + b.w) - (ball.x - BALL_R);
+      const overlapT = (ball.y + BALL_R) - b.y;
+      const overlapB = (b.y + b.h) - (ball.y - BALL_R);
+      const minH = Math.min(overlapL, overlapR);
+      const minV = Math.min(overlapT, overlapB);
+      if (minH < minV) ball.vx *= -1; else ball.vy *= -1;
+      break;
+    }
+  }
+
+  // Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.life -= 0.04;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+
+  // Ball lost
+  if (ball.y - BALL_R > H) {
+    lives--;
+    updateHUD();
+    if (lives <= 0) { state = 'over'; setMsg('GAME OVER — 클릭으로 재시작'); }
+    else            { state = 'dead'; setMsg('남은 목숨: ' + lives + ' — 클릭으로 계속'); }
+    return;
+  }
+
+  // All bricks cleared
+  if (bricks.every(b => !b.alive)) {
+    level++;
+    updateHUD();
+    if (level > 5) { state = 'win'; setMsg('🎉 클리어! — 클릭으로 다시하기'); }
+    else           { state = 'idle'; initLevel(); updateHUD(); setMsg('LEVEL ' + level + ' !'); }
+  }
+}
+
+function drawGlow(fn, color, blur) {
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
+  fn();
+  ctx.shadowBlur = 0;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background grid
+  ctx.strokeStyle = 'rgba(0,255,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 30) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 30) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // Bricks
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    const [c1, c2] = COLORS[b.row];
+    const alpha = b.hp === 2 ? 1 : 0.7;
+    ctx.globalAlpha = alpha;
+    const grad = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+    grad.addColorStop(0, c2);
+    grad.addColorStop(1, c1);
+    ctx.fillStyle = grad;
+    ctx.shadowColor = c1;
+    ctx.shadowBlur = 8;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = '#fff4';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  }
+
+  // Particles
+  for (const p of particles) {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3 * p.life, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
+
+  // Paddle — solid fill
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#e040fb';
+  ctx.beginPath();
+  ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6);
+  ctx.fill();
+  // Paddle — white highlight stripe on top
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.beginPath();
+  ctx.roundRect(paddle.x + 4, paddle.y + 3, paddle.w - 8, 4, 2);
+  ctx.fill();
+  // Paddle — bright border
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#e040fb';
+  ctx.shadowBlur = 20;
+  ctx.beginPath();
+  ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Ball
+  ctx.fillStyle = '#fff';
+  ctx.shadowColor = '#0ff';
+  ctx.shadowBlur = 20;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function loop() {
+  if (state === 'playing' || state === 'idle') update();
+  draw();
+
+  if (state === 'idle' && !ball.launched) {
+    setMsg('SPACE 또는 클릭으로 발사');
+  } else if (state === 'playing') {
+    setMsg('');
+  }
+
+  requestAnimationFrame(loop);
+}
+
+initLevel();
+updateHUD();
+loop();
+</script>
+</body>
+</html>
